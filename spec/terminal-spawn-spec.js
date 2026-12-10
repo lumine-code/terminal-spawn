@@ -27,9 +27,20 @@ function waitFor(predicate, timeout = 8000) {
 }
 
 describe("terminal-spawn", () => {
-  let workspaceElement, mainModule;
+  let workspaceElement, mainModule, treeProviders;
+
+  function provideTreeSelection(selectedPath, getEntryForTarget = () => null) {
+    const service = {
+      getEntryForTarget,
+      getSelectionSnapshot: () => ({ primary: { path: selectedPath } }),
+    };
+    const provider = lumine.packages.serviceHub.provide("tree-view.selection", "1.0.0", service);
+    treeProviders.push(provider);
+    return provider;
+  }
 
   beforeEach(async () => {
+    treeProviders = [];
     workspaceElement = lumine.views.getView(lumine.workspace);
     jasmine.attachToDOM(workspaceElement);
     ({ mainModule } = await lumine.packages.activatePackage("terminal-spawn"));
@@ -39,6 +50,10 @@ describe("terminal-spawn", () => {
       "terminal-spawn.commandWithArgs",
       'test-terminal "{cwd}" --command "{command}"',
     );
+  });
+
+  afterEach(() => {
+    for (const provider of treeProviders) provider.dispose();
   });
 
   it("registers its workspace commands", () => {
@@ -55,13 +70,7 @@ describe("terminal-spawn", () => {
       const firstRoot = path.resolve(__dirname, "../lib");
       const documentRoot = __dirname;
       lumine.project.setPaths([firstRoot, documentRoot]);
-      const tree = document.createElement("div");
-      tree.className = "tree-view";
-      const selected = document.createElement("li");
-      selected.className = "selected";
-      selected.getPath = () => firstRoot;
-      tree.appendChild(selected);
-      workspaceElement.appendChild(tree);
+      provideTreeSelection(firstRoot);
       const editor = await lumine.workspace.open(__filename);
 
       lumine.commands.dispatch(editor.getElement(), "terminal-spawn:root");
@@ -76,13 +85,7 @@ describe("terminal-spawn", () => {
       const firstRoot = path.resolve(__dirname, "../lib");
       const secondRoot = __dirname;
       lumine.project.setPaths([firstRoot, secondRoot]);
-      const tree = document.createElement("div");
-      tree.className = "tree-view";
-      const selected = document.createElement("li");
-      selected.className = "selected";
-      selected.getPath = () => secondRoot;
-      tree.appendChild(selected);
-      workspaceElement.appendChild(tree);
+      provideTreeSelection(secondRoot);
 
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:root");
       expect(mainModule.spawnCommand).toHaveBeenCalledWith(
@@ -173,13 +176,7 @@ describe("terminal-spawn", () => {
 
   describe("terminal-spawn:open", () => {
     it("uses the center document instead of a stale tree selection from another project", async () => {
-      const tree = document.createElement("div");
-      tree.className = "tree-view";
-      const selected = document.createElement("li");
-      selected.className = "selected";
-      selected.getPath = () => path.resolve(__dirname, "../lib");
-      tree.appendChild(selected);
-      workspaceElement.appendChild(tree);
+      provideTreeSelection(path.resolve(__dirname, "../lib"));
       await lumine.workspace.open(__filename);
 
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:open");
@@ -201,14 +198,11 @@ describe("terminal-spawn", () => {
       expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, cwd);
     });
 
-    it("spawns the terminal at the tree view's last selection", () => {
+    it("spawns the terminal at the selection when the tree itself has focus", () => {
       const treeView = document.createElement("div");
       treeView.classList.add("tree-view");
-      const entry = document.createElement("div");
-      entry.classList.add("selected");
-      entry.getPath = () => __filename;
-      treeView.appendChild(entry);
       workspaceElement.appendChild(treeView);
+      provideTreeSelection(__filename);
 
       lumine.commands.dispatch(treeView, "terminal-spawn:open");
 
@@ -216,6 +210,51 @@ describe("terminal-spawn", () => {
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", cwd).replaceAll("{command}", "");
       expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, cwd);
+    });
+
+    it("opens the terminal for the clicked entry with another entry selected", () => {
+      const selectedRoot = path.resolve(__dirname, "../lib");
+      lumine.project.setPaths([selectedRoot, __dirname]);
+      const target = document.createElement("span");
+      workspaceElement.appendChild(target);
+      const getEntryForTarget = jasmine
+        .createSpy("getEntryForTarget")
+        .and.callFake((element) =>
+          element === target ? { path: __filename, kind: "file" } : null,
+        );
+      const provider = provideTreeSelection(selectedRoot, getEntryForTarget);
+
+      lumine.commands.dispatch(target, "terminal-spawn:open");
+      expect(getEntryForTarget).toHaveBeenCalledWith(target);
+      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
+        `test-terminal "${__dirname}"`,
+        __dirname,
+      );
+
+      provider.dispose();
+      mainModule.spawnCommand.calls.reset();
+      lumine.commands.dispatch(target, "terminal-spawn:open");
+      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
+        `test-terminal "${selectedRoot}"`,
+        selectedRoot,
+      );
+    });
+
+    it("falls back to the first project root for a clicked synthetic header", () => {
+      const firstRoot = path.resolve(__dirname, "../lib");
+      lumine.project.setPaths([firstRoot, __dirname]);
+      const target = document.createElement("span");
+      workspaceElement.appendChild(target);
+      provideTreeSelection(__filename, (element) =>
+        element === target ? { path: null, kind: "synthetic-root" } : null,
+      );
+
+      lumine.commands.dispatch(target, "terminal-spawn:open");
+
+      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
+        `test-terminal "${firstRoot}"`,
+        firstRoot,
+      );
     });
 
     it("falls back to the first project root without a file context", () => {

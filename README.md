@@ -55,6 +55,8 @@ An emulator that delegates new tabs to an already-running GUI process may discar
 ## Services
 
 - [`terminal-spawn`](docs/terminal-spawn.md): provided to packages that need an external terminal; exposes `open(dirpath, command)` which spawns the user-configured terminal at `dirpath`. If `command` is given, the terminal opens with that command pre-executed (using the `Terminal command with arguments` template). If `dirpath` is falsy, falls back to the active project root; if it points to a file, its parent directory is used.
+- `mcp.bridge` is consumed to pass the bridge port to the launched terminal.
+- `tree-view.selection` is consumed to resolve the target entry and the focused tree's selection.
 
 ## Contributing
 
