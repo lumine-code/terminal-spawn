@@ -212,6 +212,24 @@ describe("terminal-spawn", () => {
       expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, cwd);
     });
 
+    it("uses the tree selection when the target is inside the tree and outside any row", async () => {
+      await lumine.workspace.open(__filename);
+      const selectedDirectory = path.resolve(__dirname, "../lib");
+      provideTreeSelection(selectedDirectory);
+      const tree = document.createElement("div");
+      tree.classList.add("tree-view");
+      const background = document.createElement("div");
+      tree.appendChild(background);
+      workspaceElement.appendChild(tree);
+
+      lumine.commands.dispatch(background, "terminal-spawn:open");
+
+      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
+        `test-terminal "${selectedDirectory}"`,
+        selectedDirectory,
+      );
+    });
+
     it("opens the terminal for the clicked entry with another entry selected", () => {
       const selectedRoot = path.resolve(__dirname, "../lib");
       lumine.project.setPaths([selectedRoot, __dirname]);
