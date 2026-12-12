@@ -74,6 +74,44 @@ describe("terminal-spawn bridge provider ownership", () => {
     stale.dispose();
   });
 
+  it("does not execute a pending command or a retained service after reactivation", async () => {
+    const port = Promise.withResolvers();
+    main.consumeMcpBridge({ getBridgePortWhenReady: () => port.promise });
+    const retired = main.provideTerminalSpawn();
+    const pending = main.spawnCommand("test-command", "test-directory");
+    main.deactivate();
+    main.activate();
+    await pending;
+    await retired.open(__dirname);
+    port.resolve(43123);
+    expect(childProcess.exec).not.toHaveBeenCalled();
+  });
+
+  it("switches pending launches to the live provider without waiting for the retired one", async () => {
+    const old = Promise.withResolvers();
+    main.consumeMcpBridge({ getBridgePortWhenReady: () => old.promise });
+    const first = main.spawnCommand("first", "test-directory");
+    const second = main.spawnCommand("second", "test-directory");
+    main.consumeMcpBridge({ getBridgePortWhenReady: () => Promise.resolve(43124) });
+    await Promise.all([first, second]);
+    old.resolve(43123);
+    expect(childProcess.exec).toHaveBeenCalledTimes(2);
+    for (const [, { env }] of childProcess.exec.calls.allArgs()) {
+      expect(env.LUMINE_BRIDGE_PORT).toBe("43124");
+    }
+  });
+
+  it("launches without the retired port when the last provider disappears", async () => {
+    const port = Promise.withResolvers();
+    const provider = main.consumeMcpBridge({ getBridgePortWhenReady: () => port.promise });
+    const pending = main.spawnCommand("test-command", "test-directory");
+    port.resolve(43125);
+    provider.dispose();
+    await pending;
+    expect(childProcess.exec).toHaveBeenCalledTimes(1);
+    expect(childProcess.exec.calls.mostRecent().args[1].env.LUMINE_BRIDGE_PORT).toBeUndefined();
+  });
+
   it("retires manually acquired leases with their activation", async () => {
     const lease = main.consumeMcpBridge({ getBridgePortWhenReady: () => Promise.resolve(43128) });
     await lumine.packages.deactivatePackage("terminal-spawn");
