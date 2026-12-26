@@ -1,30 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const childProcess = require("child_process");
-const { PRESETS } = require("../lib/presets");
-
-// The spec runner freezes `setTimeout`, so poll on animation frames instead.
-function waitFor(predicate, timeout = 8000) {
-  const start = Date.now();
-  return new Promise((resolve, reject) => {
-    const check = () => {
-      let value;
-      try {
-        value = predicate();
-      } catch (error) {
-        reject(error);
-        return;
-      }
-      if (value) {
-        resolve(value);
-      } else if (Date.now() - start > timeout) {
-        reject(new Error("Timed out waiting for condition"));
-      } else {
-        requestAnimationFrame(check);
-      }
-    };
-    check();
-  });
-}
+const { PRESETS } = require("../../lib/presets");
 
 describe("terminal-spawn", () => {
   let workspaceElement, mainModule, treeProviders;
@@ -39,12 +18,12 @@ describe("terminal-spawn", () => {
     return provider;
   }
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     treeProviders = [];
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     ({ mainModule } = await lumine.packages.activatePackage("terminal-spawn"));
-    spyOn(mainModule, "spawnCommand");
+    t.mock.method(mainModule, "spawnCommand", () => {});
     lumine.config.set("terminal-spawn.command", 'test-terminal "{cwd}"');
     lumine.config.set(
       "terminal-spawn.commandWithArgs",
@@ -60,14 +39,14 @@ describe("terminal-spawn", () => {
     const commands = lumine.commands
       .findCommands({ target: workspaceElement })
       .map((command) => command.name);
-    expect(commands).toContain("terminal-spawn:root");
-    expect(commands).toContain("terminal-spawn:open");
-    expect(commands).toContain("terminal-spawn:list");
+    assert.ok(commands.includes("terminal-spawn:root"));
+    assert.ok(commands.includes("terminal-spawn:open"));
+    assert.ok(commands.includes("terminal-spawn:list"));
   });
 
   describe("terminal-spawn:root", () => {
     it("uses the invoking document's project instead of a stale tree selection", async () => {
-      const firstRoot = path.resolve(__dirname, "../lib");
+      const firstRoot = path.resolve(__dirname, "../../lib");
       const documentRoot = __dirname;
       lumine.project.setPaths([firstRoot, documentRoot]);
       provideTreeSelection(firstRoot);
@@ -75,67 +54,74 @@ describe("terminal-spawn", () => {
 
       lumine.commands.dispatch(editor.getElement(), "terminal-spawn:root");
 
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(
-        `test-terminal "${documentRoot}"`,
-        documentRoot,
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [`test-terminal "${documentRoot}"`, documentRoot]),
+        ),
       );
     });
 
     it("uses the selected project root instead of falling back to the first project", () => {
-      const firstRoot = path.resolve(__dirname, "../lib");
+      const firstRoot = path.resolve(__dirname, "../../lib");
       const secondRoot = __dirname;
       lumine.project.setPaths([firstRoot, secondRoot]);
       provideTreeSelection(secondRoot);
 
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:root");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(
-        `test-terminal "${secondRoot}"`,
-        secondRoot,
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [`test-terminal "${secondRoot}"`, secondRoot]),
+        ),
       );
     });
 
     it("chooses the deepest containing project for the active file", async () => {
-      const outerRoot = path.resolve(__dirname, "..");
+      const outerRoot = path.resolve(__dirname, "../..");
       const innerRoot = __dirname;
       lumine.project.setPaths([outerRoot, innerRoot]);
       await lumine.workspace.open(__filename);
 
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:root");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(
-        `test-terminal "${innerRoot}"`,
-        innerRoot,
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [`test-terminal "${innerRoot}"`, innerRoot]),
+        ),
       );
     });
 
-    it("resolves the active pane item's public file path", () => {
-      const firstRoot = path.resolve(__dirname, "../lib");
+    it("resolves the active pane item's public file path", (t) => {
+      const firstRoot = path.resolve(__dirname, "../../lib");
       const secondRoot = __dirname;
       lumine.project.setPaths([firstRoot, secondRoot]);
-      spyOn(lumine.workspace, "getActivePaneItem").and.returnValue({
+      const activeItem = {
         getPath: () => __filename,
-      });
+      };
+      t.mock.method(lumine.workspace, "getActivePaneItem", () => activeItem);
 
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:root");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(
-        `test-terminal "${secondRoot}"`,
-        secondRoot,
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [`test-terminal "${secondRoot}"`, secondRoot]),
+        ),
       );
     });
 
     if (process.platform === "win32") {
-      it("matches a project path regardless of its Windows letter case", () => {
-        const firstRoot = path.resolve(__dirname, "../lib");
+      it("matches a project path regardless of its Windows letter case", (t) => {
+        const firstRoot = path.resolve(__dirname, "../../lib");
         const secondRoot = __dirname;
         lumine.project.setPaths([firstRoot, secondRoot]);
-        spyOn(lumine.workspace, "getActivePaneItem").and.returnValue({
+        const activeItem = {
           buffer: { file: { path: __filename.toUpperCase() } },
           getPath: () => __filename.toUpperCase(),
-        });
+        };
+        t.mock.method(lumine.workspace, "getActivePaneItem", () => activeItem);
 
         lumine.commands.dispatch(workspaceElement, "terminal-spawn:root");
-        expect(mainModule.spawnCommand).toHaveBeenCalledWith(
-          `test-terminal "${secondRoot}"`,
-          secondRoot,
+        assert.ok(
+          mainModule.spawnCommand.mock.calls.some((call) =>
+            isDeepStrictEqual(call.arguments, [`test-terminal "${secondRoot}"`, secondRoot]),
+          ),
         );
       });
     }
@@ -147,7 +133,11 @@ describe("terminal-spawn", () => {
 
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", root).replaceAll("{command}", "");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, root);
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [expected, root]),
+        ),
+      );
     });
 
     it("uses the platform command when the configured template is blank", () => {
@@ -156,34 +146,35 @@ describe("terminal-spawn", () => {
 
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:root");
 
-      const [command, cwd] = mainModule.spawnCommand.calls.mostRecent().args;
+      const [command, cwd] = mainModule.spawnCommand.mock.calls.at(-1).arguments;
       // Linux launches the emulator through `exec(..., {cwd})`, so its
       // platform command is intentionally just `x-terminal-emulator`; macOS
       // and Windows encode the directory in the command itself.
-      expect(command.length).toBeGreaterThan(0);
-      expect(cwd).toBe(__dirname);
+      assert.ok(command.length > 0);
+      assert.equal(cwd, __dirname);
       if (process.platform !== "linux") {
-        expect(command).toContain(cwd);
+        assert.ok(command.includes(cwd));
       }
     });
 
     it("does nothing without a project root", () => {
       lumine.project.setPaths([]);
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:root");
-      expect(mainModule.spawnCommand).not.toHaveBeenCalled();
+      assert.equal(mainModule.spawnCommand.mock.callCount(), 0);
     });
   });
 
   describe("terminal-spawn:open", () => {
     it("uses the center document instead of a stale tree selection from another project", async () => {
-      provideTreeSelection(path.resolve(__dirname, "../lib"));
+      provideTreeSelection(path.resolve(__dirname, "../../lib"));
       await lumine.workspace.open(__filename);
 
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:open");
 
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(
-        `test-terminal "${__dirname}"`,
-        __dirname,
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [`test-terminal "${__dirname}"`, __dirname]),
+        ),
       );
     });
 
@@ -195,7 +186,11 @@ describe("terminal-spawn", () => {
       const cwd = path.dirname(__filename);
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", cwd).replaceAll("{command}", "");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, cwd);
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [expected, cwd]),
+        ),
+      );
     });
 
     it("spawns the terminal at the selection when the tree itself has focus", () => {
@@ -209,12 +204,16 @@ describe("terminal-spawn", () => {
       const cwd = path.dirname(__filename);
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", cwd).replaceAll("{command}", "");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, cwd);
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [expected, cwd]),
+        ),
+      );
     });
 
     it("uses the tree selection when the target is inside the tree and outside any row", async () => {
       await lumine.workspace.open(__filename);
-      const selectedDirectory = path.resolve(__dirname, "../lib");
+      const selectedDirectory = path.resolve(__dirname, "../../lib");
       provideTreeSelection(selectedDirectory);
       const tree = document.createElement("div");
       tree.classList.add("tree-view");
@@ -224,42 +223,42 @@ describe("terminal-spawn", () => {
 
       lumine.commands.dispatch(background, "terminal-spawn:open");
 
-      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
-        `test-terminal "${selectedDirectory}"`,
-        selectedDirectory,
+      assert.deepEqual(
+        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
+        [[`test-terminal "${selectedDirectory}"`, selectedDirectory]],
       );
     });
 
-    it("opens the terminal for the clicked entry with another entry selected", () => {
-      const selectedRoot = path.resolve(__dirname, "../lib");
+    it("opens the terminal for the clicked entry with another entry selected", (t) => {
+      const selectedRoot = path.resolve(__dirname, "../../lib");
       lumine.project.setPaths([selectedRoot, __dirname]);
       const target = document.createElement("span");
       workspaceElement.appendChild(target);
-      const getEntryForTarget = jasmine
-        .createSpy("getEntryForTarget")
-        .and.callFake((element) =>
-          element === target ? { path: __filename, kind: "file" } : null,
-        );
+      const getEntryForTarget = t.mock.fn((element) =>
+        element === target ? { path: __filename, kind: "file" } : null,
+      );
       const provider = provideTreeSelection(selectedRoot, getEntryForTarget);
 
       lumine.commands.dispatch(target, "terminal-spawn:open");
-      expect(getEntryForTarget).toHaveBeenCalledWith(target);
-      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
-        `test-terminal "${__dirname}"`,
-        __dirname,
+      assert.ok(
+        getEntryForTarget.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [target])),
+      );
+      assert.deepEqual(
+        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
+        [[`test-terminal "${__dirname}"`, __dirname]],
       );
 
       provider.dispose();
-      mainModule.spawnCommand.calls.reset();
+      mainModule.spawnCommand.mock.resetCalls();
       lumine.commands.dispatch(target, "terminal-spawn:open");
-      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
-        `test-terminal "${selectedRoot}"`,
-        selectedRoot,
+      assert.deepEqual(
+        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
+        [[`test-terminal "${selectedRoot}"`, selectedRoot]],
       );
     });
 
     it("falls back to the first project root for a clicked synthetic header", () => {
-      const firstRoot = path.resolve(__dirname, "../lib");
+      const firstRoot = path.resolve(__dirname, "../../lib");
       lumine.project.setPaths([firstRoot, __dirname]);
       const target = document.createElement("span");
       workspaceElement.appendChild(target);
@@ -269,9 +268,9 @@ describe("terminal-spawn", () => {
 
       lumine.commands.dispatch(target, "terminal-spawn:open");
 
-      expect(mainModule.spawnCommand).toHaveBeenCalledOnceWith(
-        `test-terminal "${firstRoot}"`,
-        firstRoot,
+      assert.deepEqual(
+        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
+        [[`test-terminal "${firstRoot}"`, firstRoot]],
       );
     });
 
@@ -283,7 +282,11 @@ describe("terminal-spawn", () => {
       const root = lumine.project.getPaths()[0];
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", root).replaceAll("{command}", "");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, root);
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [expected, root]),
+        ),
+      );
     });
   });
 
@@ -302,11 +305,11 @@ describe("terminal-spawn", () => {
         .templateForElement(entry)
         .find((item) => item.label === "Terminal");
 
-      expect(terminal.submenu).toContain(
-        jasmine.objectContaining({
-          label: "Open System Terminal",
-          command: "terminal-spawn:open",
-        }),
+      assert.equal(
+        terminal.submenu.some(
+          (item) => item.label === "Open System Terminal" && item.command === "terminal-spawn:open",
+        ),
+        true,
       );
     });
   });
@@ -314,7 +317,7 @@ describe("terminal-spawn", () => {
   describe("the terminal-spawn service", () => {
     it("exposes an open function", () => {
       const service = mainModule.provideTerminalSpawn();
-      expect(typeof service.open).toBe("function");
+      assert.equal(typeof service.open, "function");
     });
 
     it("spawns the terminal at the given directory", () => {
@@ -323,8 +326,12 @@ describe("terminal-spawn", () => {
 
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", __dirname).replaceAll("{command}", "");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, __dirname);
-      expect(result).toBeUndefined();
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [expected, __dirname]),
+        ),
+      );
+      assert.equal(result, undefined);
     });
 
     it("uses the command template when a command is given", () => {
@@ -333,7 +340,11 @@ describe("terminal-spawn", () => {
 
       const template = lumine.config.get("terminal-spawn.commandWithArgs");
       const expected = template.replaceAll("{cwd}", __dirname).replaceAll("{command}", "npm test");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, __dirname);
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [expected, __dirname]),
+        ),
+      );
     });
 
     it("resolves a file path to its parent directory", () => {
@@ -343,7 +354,11 @@ describe("terminal-spawn", () => {
       const cwd = path.dirname(__filename);
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", cwd).replaceAll("{command}", "");
-      expect(mainModule.spawnCommand).toHaveBeenCalledWith(expected, cwd);
+      assert.ok(
+        mainModule.spawnCommand.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [expected, cwd]),
+        ),
+      );
     });
   });
 
@@ -351,7 +366,7 @@ describe("terminal-spawn", () => {
     const bridgeVariables = ["LUMINE_BRIDGE_HOST", "LUMINE_BRIDGE_PORT", "LUMINE_BRIDGE_TOKEN"];
     let previousEnvironment;
 
-    beforeEach(() => {
+    beforeEach((t) => {
       previousEnvironment = new Map(
         bridgeVariables.map((key) => [
           key,
@@ -361,8 +376,8 @@ describe("terminal-spawn", () => {
       process.env.LUMINE_BRIDGE_HOST = "stale-host";
       process.env.LUMINE_BRIDGE_PORT = "3999";
       process.env.LUMINE_BRIDGE_TOKEN = "stale-token";
-      mainModule.spawnCommand.and.callThrough();
-      spyOn(childProcess, "exec").and.returnValue({ pid: 1234 });
+      mainModule.spawnCommand.mock.restore();
+      t.mock.method(childProcess, "exec", () => ({ pid: 1234 }));
     });
 
     afterEach(() => {
@@ -372,37 +387,34 @@ describe("terminal-spawn", () => {
       }
     });
 
-    it("waits for the current bridge port and passes only that bridge variable", async () => {
-      let resolvePort;
-      const getBridgePortWhenReady = jasmine
-        .createSpy("getBridgePortWhenReady")
-        .and.returnValue(new Promise((resolve) => (resolvePort = resolve)));
+    it("waits for the current bridge port and passes only that bridge variable", async (t) => {
+      const { promise, resolve: resolvePort } = Promise.withResolvers();
+      const getBridgePortWhenReady = t.mock.fn(() => promise);
       mainModule.consumeMcpBridge({ getBridgePortWhenReady });
 
       const launch = mainModule.spawnCommand("terminal", __dirname);
-      expect(childProcess.exec).not.toHaveBeenCalled();
+      assert.equal(childProcess.exec.mock.callCount(), 0);
 
       resolvePort(4321);
       await launch;
 
-      const options = childProcess.exec.calls.mostRecent().args[1];
-      expect(options.env.LUMINE_BRIDGE_PORT).toBe("4321");
-      expect(options.env.LUMINE_BRIDGE_HOST).toBeUndefined();
-      expect(options.env.LUMINE_BRIDGE_TOKEN).toBeUndefined();
+      const options = childProcess.exec.mock.calls.at(-1).arguments[1];
+      assert.equal(options.env.LUMINE_BRIDGE_PORT, "4321");
+      assert.equal(options.env.LUMINE_BRIDGE_HOST, undefined);
+      assert.equal(options.env.LUMINE_BRIDGE_TOKEN, undefined);
     });
 
-    it("asks the bridge for its current port before every launch", async () => {
-      const getBridgePortWhenReady = jasmine
-        .createSpy("getBridgePortWhenReady")
-        .and.returnValues(Promise.resolve(4321), Promise.resolve(4322));
+    it("asks the bridge for its current port before every launch", async (t) => {
+      const ports = [4321, 4322];
+      const getBridgePortWhenReady = t.mock.fn(async () => ports.shift());
       mainModule.consumeMcpBridge({ getBridgePortWhenReady });
 
       await mainModule.spawnCommand("first", __dirname);
       await mainModule.spawnCommand("second", __dirname);
 
-      expect(getBridgePortWhenReady).toHaveBeenCalledTimes(2);
-      expect(childProcess.exec.calls.argsFor(0)[1].env.LUMINE_BRIDGE_PORT).toBe("4321");
-      expect(childProcess.exec.calls.argsFor(1)[1].env.LUMINE_BRIDGE_PORT).toBe("4322");
+      assert.equal(getBridgePortWhenReady.mock.callCount(), 2);
+      assert.equal(childProcess.exec.mock.calls[0].arguments[1].env.LUMINE_BRIDGE_PORT, "4321");
+      assert.equal(childProcess.exec.mock.calls[1].arguments[1].env.LUMINE_BRIDGE_PORT, "4322");
     });
 
     it("opens normally without bridge variables when the bridge fails", async () => {
@@ -412,10 +424,10 @@ describe("terminal-spawn", () => {
 
       await mainModule.spawnCommand("terminal", __dirname);
 
-      const options = childProcess.exec.calls.mostRecent().args[1];
-      expect(options.env.LUMINE_BRIDGE_HOST).toBeUndefined();
-      expect(options.env.LUMINE_BRIDGE_PORT).toBeUndefined();
-      expect(options.env.LUMINE_BRIDGE_TOKEN).toBeUndefined();
+      const options = childProcess.exec.mock.calls.at(-1).arguments[1];
+      assert.equal(options.env.LUMINE_BRIDGE_HOST, undefined);
+      assert.equal(options.env.LUMINE_BRIDGE_PORT, undefined);
+      assert.equal(options.env.LUMINE_BRIDGE_TOKEN, undefined);
     });
 
     it("stops using the bridge after its service is disposed", async () => {
@@ -426,8 +438,8 @@ describe("terminal-spawn", () => {
 
       await mainModule.spawnCommand("terminal", __dirname);
 
-      const options = childProcess.exec.calls.mostRecent().args[1];
-      expect(options.env.LUMINE_BRIDGE_PORT).toBeUndefined();
+      const options = childProcess.exec.mock.calls.at(-1).arguments[1];
+      assert.equal(options.env.LUMINE_BRIDGE_PORT, undefined);
     });
   });
 
@@ -435,15 +447,15 @@ describe("terminal-spawn", () => {
     it("shows the preset list and applies the confirmed preset", async () => {
       lumine.commands.dispatch(workspaceElement, "terminal-spawn:list");
 
-      const listElement = await waitFor(() => document.querySelector(".terminal-spawn-list"));
-      await waitFor(() => listElement.querySelectorAll("li").length > 0);
-
-      const queryEditor = listElement.querySelector("lumine-text-editor");
+      await waitForFrames(() => document.querySelector(".terminal-spawn-list li"), {
+        description: "terminal presets",
+      });
+      const queryEditor = document.querySelector(".terminal-spawn-list lumine-text-editor");
       await lumine.commands.dispatch(queryEditor, "core:confirm");
 
       const preset = PRESETS.find((p) => p.platform === process.platform);
-      expect(lumine.config.get("terminal-spawn.command")).toBe(preset.command);
-      expect(lumine.config.get("terminal-spawn.commandWithArgs")).toBe(preset.commandWithArgs);
+      assert.equal(lumine.config.get("terminal-spawn.command"), preset.command);
+      assert.equal(lumine.config.get("terminal-spawn.commandWithArgs"), preset.commandWithArgs);
     });
 
     it("applies multiple presets through one kept-open list", async () => {
@@ -454,14 +466,14 @@ describe("terminal-spawn", () => {
       const list = panel.getElement().querySelector("lumine-input-dialog").getModel();
       await list.runAction("select-list:toggle-keep-open");
       const presets = list.getItems().slice(0, 2);
-      expect(presets.length).toBe(2);
+      assert.equal(presets.length, 2);
 
       for (const preset of presets) {
         await list.selectItem(preset);
         await list.confirmSelection();
-        expect(lumine.config.get("terminal-spawn.command")).toBe(preset.command);
-        expect(lumine.config.get("terminal-spawn.commandWithArgs")).toBe(preset.commandWithArgs);
-        expect(panel.isVisible()).toBe(true);
+        assert.equal(lumine.config.get("terminal-spawn.command"), preset.command);
+        assert.equal(lumine.config.get("terminal-spawn.commandWithArgs"), preset.commandWithArgs);
+        assert.equal(panel.isVisible(), true);
       }
     });
   });
@@ -470,10 +482,10 @@ describe("terminal-spawn", () => {
     const windowsTerminalPresets = PRESETS.filter(
       (preset) => preset.platform === "win32" && preset.name.startsWith("Windows Terminal"),
     );
-    expect(windowsTerminalPresets.length).toBe(2);
+    assert.equal(windowsTerminalPresets.length, 2);
     for (const preset of windowsTerminalPresets) {
-      expect(preset.command).toContain("new-tab --inheritEnvironment");
-      expect(preset.commandWithArgs).toContain("new-tab --inheritEnvironment");
+      assert.ok(preset.command.includes("new-tab --inheritEnvironment"));
+      assert.ok(preset.commandWithArgs.includes("new-tab --inheritEnvironment"));
     }
   });
 });

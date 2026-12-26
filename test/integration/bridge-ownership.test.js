@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const childProcess = require("node:child_process");
 const { Disposable } = require("lumine");
 
@@ -10,9 +12,9 @@ describe("terminal-spawn bridge provider ownership", () => {
     return provider;
   };
 
-  beforeEach(async () => {
-    spyOn(childProcess, "exec").and.returnValue({});
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
+    t.mock.method(childProcess, "exec", () => ({}));
+
     main = (await lumine.packages.activatePackage("terminal-spawn")).mainModule;
   });
 
@@ -27,8 +29,8 @@ describe("terminal-spawn bridge provider ownership", () => {
     provide(bridge);
     first.dispose();
     await main.spawnCommand("test-command", "test-directory");
-    expect(main.mcpBridge).toBe(bridge);
-    expect(childProcess.exec.calls.mostRecent().args[1].env.LUMINE_BRIDGE_PORT).toBe("43123");
+    assert.equal(main.mcpBridge, bridge);
+    assert.equal(childProcess.exec.mock.calls.at(-1).arguments[1].env.LUMINE_BRIDGE_PORT, "43123");
   });
 
   it("restores an older connected provider when a replacement disappears", async () => {
@@ -36,11 +38,11 @@ describe("terminal-spawn bridge provider ownership", () => {
     const newer = { getBridgePortWhenReady: () => Promise.resolve(43125) };
     provide(older);
     const replacement = provide(newer);
-    expect(main.mcpBridge).toBe(newer);
+    assert.equal(main.mcpBridge, newer);
     replacement.dispose();
     await main.spawnCommand("test-command", "test-directory");
-    expect(main.mcpBridge).toBe(older);
-    expect(childProcess.exec.calls.mostRecent().args[1].env.LUMINE_BRIDGE_PORT).toBe("43124");
+    assert.equal(main.mcpBridge, older);
+    assert.equal(childProcess.exec.mock.calls.at(-1).arguments[1].env.LUMINE_BRIDGE_PORT, "43124");
   });
 
   it("does not let an old manual lease clear a reconsumed current activation", async () => {
@@ -52,8 +54,11 @@ describe("terminal-spawn bridge provider ownership", () => {
     try {
       old.dispose();
       await main.spawnCommand("test-command", "test-directory");
-      expect(main.mcpBridge).toBe(bridge);
-      expect(childProcess.exec.calls.mostRecent().args[1].env.LUMINE_BRIDGE_PORT).toBe("43126");
+      assert.equal(main.mcpBridge, bridge);
+      assert.equal(
+        childProcess.exec.mock.calls.at(-1).arguments[1].env.LUMINE_BRIDGE_PORT,
+        "43126",
+      );
     } finally {
       old.dispose();
       current.dispose();
@@ -65,11 +70,11 @@ describe("terminal-spawn bridge provider ownership", () => {
     const bridge = { getBridgePortWhenReady: () => Promise.resolve(43127) };
     await lumine.packages.deactivatePackage("terminal-spawn");
     const inactive = retained(bridge);
-    expect(main.mcpBridge).toBeNull();
+    assert.equal(main.mcpBridge, null);
     main = (await lumine.packages.activatePackage("terminal-spawn")).mainModule;
     const currentBridge = main.mcpBridge;
     const stale = retained(bridge);
-    expect(main.mcpBridge).toBe(currentBridge);
+    assert.equal(main.mcpBridge, currentBridge);
     inactive.dispose();
     stale.dispose();
   });
@@ -84,7 +89,7 @@ describe("terminal-spawn bridge provider ownership", () => {
     await pending;
     await retired.open(__dirname);
     port.resolve(43123);
-    expect(childProcess.exec).not.toHaveBeenCalled();
+    assert.equal(childProcess.exec.mock.callCount(), 0);
   });
 
   it("switches pending launches to the live provider without waiting for the retired one", async () => {
@@ -95,9 +100,9 @@ describe("terminal-spawn bridge provider ownership", () => {
     main.consumeMcpBridge({ getBridgePortWhenReady: () => Promise.resolve(43124) });
     await Promise.all([first, second]);
     old.resolve(43123);
-    expect(childProcess.exec).toHaveBeenCalledTimes(2);
-    for (const [, { env }] of childProcess.exec.calls.allArgs()) {
-      expect(env.LUMINE_BRIDGE_PORT).toBe("43124");
+    assert.equal(childProcess.exec.mock.callCount(), 2);
+    for (const [, { env }] of childProcess.exec.mock.calls.map((call) => call.arguments)) {
+      assert.equal(env.LUMINE_BRIDGE_PORT, "43124");
     }
   });
 
@@ -108,14 +113,17 @@ describe("terminal-spawn bridge provider ownership", () => {
     port.resolve(43125);
     provider.dispose();
     await pending;
-    expect(childProcess.exec).toHaveBeenCalledTimes(1);
-    expect(childProcess.exec.calls.mostRecent().args[1].env.LUMINE_BRIDGE_PORT).toBeUndefined();
+    assert.equal(childProcess.exec.mock.callCount(), 1);
+    assert.equal(
+      childProcess.exec.mock.calls.at(-1).arguments[1].env.LUMINE_BRIDGE_PORT,
+      undefined,
+    );
   });
 
   it("retires manually acquired leases with their activation", async () => {
     const lease = main.consumeMcpBridge({ getBridgePortWhenReady: () => Promise.resolve(43128) });
     await lumine.packages.deactivatePackage("terminal-spawn");
-    expect(lease.disposed).toBe(true);
+    assert.equal(lease.disposed, true);
   });
 
   it("preserves a replacement activation created by an owned cleanup callback", async () => {
@@ -129,10 +137,10 @@ describe("terminal-spawn bridge provider ownership", () => {
       }),
     );
     main.deactivate();
-    expect(replacements).toBe(1);
-    expect(main.mcpBridge).toBe(bridge);
-    expect(main.disposables.disposed).toBe(false);
+    assert.equal(replacements, 1);
+    assert.equal(main.mcpBridge, bridge);
+    assert.equal(main.disposables.disposed, false);
     await main.spawnCommand("test-command", "test-directory");
-    expect(childProcess.exec.calls.mostRecent().args[1].env.LUMINE_BRIDGE_PORT).toBe("43129");
+    assert.equal(childProcess.exec.mock.calls.at(-1).arguments[1].env.LUMINE_BRIDGE_PORT, "43129");
   });
 });

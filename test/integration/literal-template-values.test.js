@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -7,13 +9,12 @@ const { Disposable } = require("lumine");
 describe("terminal-spawn literal template values", () => {
   let scratch, temporaryRoot, service, lease, previousPaths, editor;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"]) {
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
+      t.mock.method(lumine.shell, method, async () => {});
     }
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
-    spyOn(childProcess, "exec").and.returnValue({});
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    t.mock.method(childProcess, "exec", () => ({}));
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     scratch = fs.realpathSync.native(
       fs.mkdtempSync(path.join(temporaryRoot, "terminal-template-")),
@@ -26,7 +27,7 @@ describe("terminal-spawn literal template values", () => {
       });
     });
     await lumine.packages.activatePackage("terminal-spawn");
-    expect(service).toBeDefined();
+    assert.notEqual(service, undefined);
     lumine.config.set("terminal-spawn.command", 'launch "{cwd}"');
     lumine.config.set("terminal-spawn.commandWithArgs", 'launch "{cwd}" --request "{command}"');
   });
@@ -53,8 +54,8 @@ describe("terminal-spawn literal template values", () => {
   });
 
   async function capturedLaunch() {
-    await conditionPromise(() => childProcess.exec.calls.count() === 1);
-    return childProcess.exec.calls.mostRecent().args;
+    await conditionPromise(() => childProcess.exec.mock.callCount() === 1);
+    return childProcess.exec.mock.calls.at(-1).arguments;
   }
 
   it("preserves dollar replacement syntax and placeholder text in an existing directory", async () => {
@@ -62,16 +63,16 @@ describe("terminal-spawn literal template values", () => {
     fs.mkdirSync(directory);
     service.open(directory, "echo ready");
     const [command, options] = await capturedLaunch();
-    expect(command).toBe(`launch "${directory}" --request "echo ready"`);
-    expect(options.cwd).toBe(directory);
+    assert.equal(command, `launch "${directory}" --request "echo ready"`);
+    assert.equal(options.cwd, directory);
   });
 
   it("preserves replacement syntax and placeholder text in the supplied command", async () => {
     const requested = "echo $& {cwd} $$";
     service.open(scratch, requested);
     const [command, options] = await capturedLaunch();
-    expect(command).toBe(`launch "${scratch}" --request "${requested}"`);
-    expect(options.cwd).toBe(scratch);
+    assert.equal(command, `launch "${scratch}" --request "${requested}"`);
+    assert.equal(options.cwd, scratch);
   });
 
   it("retains ordinary command dispatch and resolves an owned file to its directory", async () => {
@@ -79,10 +80,10 @@ describe("terminal-spawn literal template values", () => {
     fs.writeFileSync(file, "control\n");
     editor = await lumine.workspace.open(file);
     const workspace = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspace);
+    globalThis.attachToDOM(workspace);
     lumine.commands.dispatch(lumine.views.getView(editor), "terminal-spawn:open");
     const [command, options] = await capturedLaunch();
-    expect(command).toBe(`launch "${scratch}"`);
-    expect(options.cwd).toBe(scratch);
+    assert.equal(command, `launch "${scratch}"`);
+    assert.equal(options.cwd, scratch);
   });
 });
