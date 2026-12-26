@@ -55,18 +55,12 @@ describe("terminal-spawn commands in editor windows", () => {
     const registration = workspace.addPaneItemTarget(control, clickedItem);
     try {
       await lumine.commands.dispatch(label, "terminal-spawn:open");
-      assert.deepEqual(
-        spawn.mock.calls.map((call) => call.arguments),
-        [[`test-terminal "${__dirname}"`, __dirname]],
-      );
+      assert.deepEqual(globalThis.callArgs(spawn), [[`test-terminal "${__dirname}"`, __dirname]]);
 
       spawn.mock.resetCalls();
       await lumine.commands.dispatch(pane.getElement(), "terminal-spawn:open");
       const directory = path.dirname(documentPath);
-      assert.deepEqual(
-        spawn.mock.calls.map((call) => call.arguments),
-        [[`test-terminal "${directory}"`, directory]],
-      );
+      assert.deepEqual(globalThis.callArgs(spawn), [[`test-terminal "${directory}"`, directory]]);
     } finally {
       registration.dispose();
       control.remove();

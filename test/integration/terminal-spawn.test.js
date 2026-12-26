@@ -133,11 +133,7 @@ describe("terminal-spawn", () => {
 
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", root).replaceAll("{command}", "");
-      assert.ok(
-        mainModule.spawnCommand.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected, root]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.spawnCommand, expected, root);
     });
 
     it("uses the platform command when the configured template is blank", () => {
@@ -186,11 +182,7 @@ describe("terminal-spawn", () => {
       const cwd = path.dirname(__filename);
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", cwd).replaceAll("{command}", "");
-      assert.ok(
-        mainModule.spawnCommand.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected, cwd]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.spawnCommand, expected, cwd);
     });
 
     it("spawns the terminal at the selection when the tree itself has focus", () => {
@@ -204,11 +196,7 @@ describe("terminal-spawn", () => {
       const cwd = path.dirname(__filename);
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", cwd).replaceAll("{command}", "");
-      assert.ok(
-        mainModule.spawnCommand.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected, cwd]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.spawnCommand, expected, cwd);
     });
 
     it("uses the tree selection when the target is inside the tree and outside any row", async () => {
@@ -223,10 +211,9 @@ describe("terminal-spawn", () => {
 
       lumine.commands.dispatch(background, "terminal-spawn:open");
 
-      assert.deepEqual(
-        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
-        [[`test-terminal "${selectedDirectory}"`, selectedDirectory]],
-      );
+      assert.deepEqual(globalThis.callArgs(mainModule.spawnCommand), [
+        [`test-terminal "${selectedDirectory}"`, selectedDirectory],
+      ]);
     });
 
     it("opens the terminal for the clicked entry with another entry selected", (t) => {
@@ -240,21 +227,17 @@ describe("terminal-spawn", () => {
       const provider = provideTreeSelection(selectedRoot, getEntryForTarget);
 
       lumine.commands.dispatch(target, "terminal-spawn:open");
-      assert.ok(
-        getEntryForTarget.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [target])),
-      );
-      assert.deepEqual(
-        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
-        [[`test-terminal "${__dirname}"`, __dirname]],
-      );
+      globalThis.assertCalledWith(getEntryForTarget, target);
+      assert.deepEqual(globalThis.callArgs(mainModule.spawnCommand), [
+        [`test-terminal "${__dirname}"`, __dirname],
+      ]);
 
       provider.dispose();
       mainModule.spawnCommand.mock.resetCalls();
       lumine.commands.dispatch(target, "terminal-spawn:open");
-      assert.deepEqual(
-        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
-        [[`test-terminal "${selectedRoot}"`, selectedRoot]],
-      );
+      assert.deepEqual(globalThis.callArgs(mainModule.spawnCommand), [
+        [`test-terminal "${selectedRoot}"`, selectedRoot],
+      ]);
     });
 
     it("falls back to the first project root for a clicked synthetic header", () => {
@@ -268,10 +251,9 @@ describe("terminal-spawn", () => {
 
       lumine.commands.dispatch(target, "terminal-spawn:open");
 
-      assert.deepEqual(
-        mainModule.spawnCommand.mock.calls.map((call) => call.arguments),
-        [[`test-terminal "${firstRoot}"`, firstRoot]],
-      );
+      assert.deepEqual(globalThis.callArgs(mainModule.spawnCommand), [
+        [`test-terminal "${firstRoot}"`, firstRoot],
+      ]);
     });
 
     it("falls back to the first project root without a file context", () => {
@@ -282,11 +264,7 @@ describe("terminal-spawn", () => {
       const root = lumine.project.getPaths()[0];
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", root).replaceAll("{command}", "");
-      assert.ok(
-        mainModule.spawnCommand.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected, root]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.spawnCommand, expected, root);
     });
   });
 
@@ -326,11 +304,7 @@ describe("terminal-spawn", () => {
 
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", __dirname).replaceAll("{command}", "");
-      assert.ok(
-        mainModule.spawnCommand.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected, __dirname]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.spawnCommand, expected, __dirname);
       assert.equal(result, undefined);
     });
 
@@ -340,11 +314,7 @@ describe("terminal-spawn", () => {
 
       const template = lumine.config.get("terminal-spawn.commandWithArgs");
       const expected = template.replaceAll("{cwd}", __dirname).replaceAll("{command}", "npm test");
-      assert.ok(
-        mainModule.spawnCommand.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected, __dirname]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.spawnCommand, expected, __dirname);
     });
 
     it("resolves a file path to its parent directory", () => {
@@ -354,11 +324,7 @@ describe("terminal-spawn", () => {
       const cwd = path.dirname(__filename);
       const template = lumine.config.get("terminal-spawn.command");
       const expected = template.replaceAll("{cwd}", cwd).replaceAll("{command}", "");
-      assert.ok(
-        mainModule.spawnCommand.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected, cwd]),
-        ),
-      );
+      globalThis.assertCalledWith(mainModule.spawnCommand, expected, cwd);
     });
   });
 

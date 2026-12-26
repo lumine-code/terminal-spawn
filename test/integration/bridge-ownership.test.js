@@ -101,7 +101,7 @@ describe("terminal-spawn bridge provider ownership", () => {
     await Promise.all([first, second]);
     old.resolve(43123);
     assert.equal(childProcess.exec.mock.callCount(), 2);
-    for (const [, { env }] of childProcess.exec.mock.calls.map((call) => call.arguments)) {
+    for (const [, { env }] of globalThis.callArgs(childProcess.exec)) {
       assert.equal(env.LUMINE_BRIDGE_PORT, "43124");
     }
   });
